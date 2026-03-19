@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+    <title>Anaglyphic Stereo Rendering | Astroidal Torus</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 20px;
+            font-family: Arial, sans-serif;
+            background: linear-gradient(135deg, #1a2a6c, #b21f1f, #fdbb2d);
+            color: white;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        h2 {
+            text-align: center;
+            margin-bottom: 10px;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5);
+        }
+        p {
+            text-align: center;
+            margin-bottom: 20px;
+            font-style: italic;
+        }
+        .container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            width: 100%;
+            max-width: 1000px;
+        }
+        .canvas-container {
+            position: relative;
+            width: 100%;
+            height: auto;
+            margin-bottom: 20px;
+            border-radius: 10px;
+            overflow: hidden;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: auto;
+            background-color: #000;
+            border: 1px solid rgba(255,255,255,0.2);
+        }
+        .controls {
+            background: rgba(0, 0, 0, 0.3);
+            padding: 20px;
+            border-radius: 10px;
+            width: 100%;
+            margin: 20px 0;
+        }
+        .controls h3 {
+            margin-top: 0;
+            margin-bottom: 15px;
+            color: #fdbb2d;
+        }
+        .control-group {
+            display: flex;
+            align-items: center;
+            margin: 15px 0;
+            flex-wrap: wrap;
+        }
+        label {
+            width: 200px;
+            font-weight: bold;
+        }
+        input[type="range"] {
+            width: 300px;
+            height: 8px;
+            background: linear-gradient(90deg, #1a2a6c, #b21f1f, #fdbb2d);
+            border-radius: 4px;
+            -webkit-appearance: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 20px;
+            height: 20px;
+            background: white;
+            border: 2px solid #fdbb2d;
+            border-radius: 50%;
+            cursor: pointer;
+        }
+        .value-display {
+            display: inline-block;
+            width: 50px;
+            text-align: center;
+            margin-left: 10px;
+            color: #fdbb2d;
+            font-weight: bold;
+        }
+        .inputContainer {
+            display: flex;
+            flex-direction: row;
+            gap: 8px;
+            height: 30px;
+            align-items: center;
+        }
+    </style>
+
+    <script src="./Utils/trackball-rotator.js"></script>
+    <script src="./Utils/m4.js"></script>
+    <script src="./StereoCamera.js"></script>
+    <script src="./Texture.js"></script>
+    <script src="./shader.gpu"></script>
+    <script src="./Model.js"></script>
+    <script src="./main.js"></script>
+  </head>
+  <body onload="init()">
+    <h2>Astroidal Torus</h2>
+    <p>Astroidal Torus • Surface of Revolution • Real-time Stereo</p>
+
+    <div class="container">
+        <div class="canvas-container">
+            <canvas width="800" height="600" id="webglcanvas"></canvas>
+        </div>
+
+        <div class="controls">
+            <h3>Stereo Camera Parameters</h3>
+
+            <div class="control-group">
+                <label for="eyeSeparation">Eye Separation:</label>
+                <input type="range" id="eyeSeparation" min="0.1" max="2.0" step="0.1" value="0.7" oninput="updateEyeSepValue(this.value); updateParameters();">
+                <span class="value-display" id="eyeSepValue">0.7</span>
+            </div>
+
+            <div class="control-group">
+                <label for="fov">Field of View (radians):</label>
+                <input type="range" id="fov" min="0.1" max="1.0" step="0.05" value="0.4" oninput="updateFovValue(this.value); updateParameters();">
+                <span class="value-display" id="fovValue">0.4</span>
+            </div>
+
+            <div class="control-group">
+                <label for="nearClipping">Near Clipping Distance:</label>
+                <input type="range" id="nearClipping" min="1.0" max="10.0" step="0.5" value="8.0" oninput="updateNearValue(this.value); updateParameters();">
+                <span class="value-display" id="nearValue">8.0</span>
+            </div>
+
+            <div class="control-group">
+                <label for="convergence">Convergence Distance:</label>
+                <input type="range" id="convergence" min="10.0" max="20.0" step="0.5" value="14.0" oninput="updateConvValue(this.value); updateParameters();">
+                <span class="value-display" id="convValue">14.0</span>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function updateEyeSepValue(value) {
+            document.getElementById("eyeSepValue").textContent = parseFloat(value).toFixed(1);
+        }
+
+        function updateFovValue(value) {
+            document.getElementById("fovValue").textContent = parseFloat(value).toFixed(2);
+        }
+
+        function updateNearValue(value) {
+            document.getElementById("nearValue").textContent = parseFloat(value).toFixed(1);
+        }
+
+        function updateConvValue(value) {
+            document.getElementById("convValue").textContent = parseFloat(value).toFixed(1);
+        }
+    </script>
+  </body>
+</html>
