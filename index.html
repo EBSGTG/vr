@@ -15,91 +15,76 @@
             flex-direction: column;
             align-items: center;
         }
-        h2 {
-            text-align: center;
-            margin-bottom: 10px;
-            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5);
-        }
-        p {
-            text-align: center;
-            margin-bottom: 20px;
-            font-style: italic;
-        }
+        h2 { text-align: center; margin-bottom: 10px; text-shadow: 2px 2px 4px rgba(0,0,0,0.5); }
+        p  { text-align: center; margin-bottom: 20px; font-style: italic; }
         .container {
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            width: 100%;
-            max-width: 1000px;
+            display: flex; flex-direction: column; align-items: center;
+            width: 100%; max-width: 1000px;
         }
         .canvas-container {
-            position: relative;
-            width: 100%;
-            height: auto;
-            margin-bottom: 20px;
-            border-radius: 10px;
-            overflow: hidden;
-            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+            position: relative; width: 100%; height: auto;
+            margin-bottom: 20px; border-radius: 10px; overflow: hidden;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.4);
         }
         canvas {
-            display: block;
-            width: 100%;
-            height: auto;
-            background-color: #000;
-            border: 1px solid rgba(255,255,255,0.2);
+            display: block; width: 100%; height: auto;
+            background-color: #000; border: 1px solid rgba(255,255,255,0.2);
         }
         .controls {
-            background: rgba(0, 0, 0, 0.3);
-            padding: 20px;
-            border-radius: 10px;
-            width: 100%;
-            margin: 20px 0;
+            background: rgba(0,0,0,0.3); padding: 20px;
+            border-radius: 10px; width: 100%; margin: 20px 0;
         }
-        .controls h3 {
-            margin-top: 0;
-            margin-bottom: 15px;
-            color: #fdbb2d;
-        }
+        .controls h3 { margin-top: 0; margin-bottom: 15px; color: #fdbb2d; }
         .control-group {
-            display: flex;
-            align-items: center;
-            margin: 15px 0;
-            flex-wrap: wrap;
+            display: flex; align-items: center;
+            margin: 15px 0; flex-wrap: wrap;
         }
-        label {
-            width: 200px;
-            font-weight: bold;
-        }
+        label { width: 200px; font-weight: bold; }
         input[type="range"] {
-            width: 300px;
-            height: 8px;
-            background: linear-gradient(90deg, #1a2a6c, #b21f1f, #fdbb2d);
-            border-radius: 4px;
-            -webkit-appearance: none;
+            width: 300px; height: 8px;
+            background: linear-gradient(90deg,#1a2a6c,#b21f1f,#fdbb2d);
+            border-radius: 4px; -webkit-appearance: none;
         }
         input[type="range"]::-webkit-slider-thumb {
-            -webkit-appearance: none;
-            width: 20px;
-            height: 20px;
-            background: white;
-            border: 2px solid #fdbb2d;
-            border-radius: 50%;
-            cursor: pointer;
+            -webkit-appearance: none; width: 20px; height: 20px;
+            background: white; border: 2px solid #fdbb2d;
+            border-radius: 50%; cursor: pointer;
         }
         .value-display {
-            display: inline-block;
-            width: 50px;
-            text-align: center;
-            margin-left: 10px;
-            color: #fdbb2d;
-            font-weight: bold;
+            display: inline-block; width: 50px; text-align: center;
+            margin-left: 10px; color: #fdbb2d; font-weight: bold;
         }
-        .inputContainer {
-            display: flex;
-            flex-direction: row;
-            gap: 8px;
-            height: 30px;
-            align-items: center;
+
+        /* ── TUI / WebSocket panel ── */
+        .tui-panel {
+            background: rgba(0,0,0,0.4); padding: 20px;
+            border-radius: 10px; width: 100%; margin: 0 0 20px 0;
+            box-sizing: border-box;
+        }
+        .tui-panel h3 { margin-top: 0; color: #fdbb2d; }
+        .tui-row {
+            display: flex; align-items: center; gap: 10px;
+            flex-wrap: wrap; margin-bottom: 12px;
+        }
+        .tui-row label { width: auto; min-width: 120px; }
+        .tui-row input[type="text"],
+        .tui-row input[type="number"] {
+            background: rgba(255,255,255,0.15); border: 1px solid rgba(255,255,255,0.4);
+            color: white; padding: 6px 10px; border-radius: 6px;
+            font-size: 14px; width: 160px;
+        }
+        .tui-row input::placeholder { color: rgba(255,255,255,0.5); }
+        .tui-btn {
+            padding: 8px 18px; border: none; border-radius: 6px;
+            cursor: pointer; font-weight: bold; font-size: 14px;
+        }
+        .btn-connect    { background: #4cff72; color: #000; }
+        .btn-disconnect { background: #ff4c4c; color: #fff; }
+        .btn-reset      { background: #aaa;    color: #000; }
+        #wsStatus { font-weight: bold; font-size: 14px; color: #aaa; }
+        .tui-hint {
+            font-size: 12px; color: rgba(255,255,255,0.6);
+            margin-top: 6px; line-height: 1.5;
         }
     </style>
 
@@ -113,58 +98,83 @@
   </head>
   <body onload="init()">
     <h2>Astroidal Torus</h2>
-    <p>Astroidal Torus • Surface of Revolution • Real-time Stereo</p>
+    <p>Astroidal Torus • Surface of Revolution • Real-time Stereo • TUI Phone Orientation</p>
 
     <div class="container">
-        <div class="canvas-container">
-            <canvas width="800" height="600" id="webglcanvas"></canvas>
+
+      <div class="canvas-container">
+        <canvas width="800" height="600" id="webglcanvas"></canvas>
+      </div>
+
+      <!-- ══ TUI: Sensor Server connection ══ -->
+      <div class="tui-panel">
+        <h3>Phone Orientation (Sensor Server)</h3>
+
+        <div class="tui-row">
+          <label for="wsIp">Phone IP:</label>
+          <input type="text" id="wsIp" placeholder="192.168.1.100" value="192.168.1.100" />
+          <label for="wsPort">Port:</label>
+          <input type="number" id="wsPort" placeholder="8080" value="8080" style="width:80px;" />
+          <button class="tui-btn btn-connect"
+                  onclick="connectWebSocket(
+                      document.getElementById('wsIp').value.trim(),
+                      document.getElementById('wsPort').value.trim()
+                  )">Connect</button>
+          <button class="tui-btn btn-disconnect"
+                  onclick="if(ws){ws.close();}">Disconnect</button>
+          <button class="tui-btn btn-reset"
+                  onclick="orientationMatrix=null;updateWsStatus('Disconnected – trackball active','#aaa');">
+            Use Trackball
+          </button>
         </div>
 
-        <div class="controls">
-            <h3>Stereo Camera Parameters</h3>
-
-            <div class="control-group">
-                <label for="eyeSeparation">Eye Separation:</label>
-                <input type="range" id="eyeSeparation" min="0.1" max="2.0" step="0.1" value="0.7" oninput="updateEyeSepValue(this.value); updateParameters();">
-                <span class="value-display" id="eyeSepValue">0.7</span>
-            </div>
-
-            <div class="control-group">
-                <label for="fov">Field of View (radians):</label>
-                <input type="range" id="fov" min="0.1" max="1.0" step="0.05" value="0.4" oninput="updateFovValue(this.value); updateParameters();">
-                <span class="value-display" id="fovValue">0.4</span>
-            </div>
-
-            <div class="control-group">
-                <label for="nearClipping">Near Clipping Distance:</label>
-                <input type="range" id="nearClipping" min="1.0" max="10.0" step="0.5" value="8.0" oninput="updateNearValue(this.value); updateParameters();">
-                <span class="value-display" id="nearValue">8.0</span>
-            </div>
-
-            <div class="control-group">
-                <label for="convergence">Convergence Distance:</label>
-                <input type="range" id="convergence" min="10.0" max="20.0" step="0.5" value="14.0" oninput="updateConvValue(this.value); updateParameters();">
-                <span class="value-display" id="convValue">14.0</span>
-            </div>
+        <div class="tui-row">
+          <span>Status:&nbsp;</span>
+          <span id="wsStatus" style="color:#aaa;">Disconnected</span>
         </div>
-    </div>
+
+      </div>
+
+      <!-- ══ Stereo camera controls ══ -->
+      <div class="controls">
+        <h3>Stereo Camera Parameters</h3>
+
+        <div class="control-group">
+          <label for="eyeSeparation">Eye Separation:</label>
+          <input type="range" id="eyeSeparation" min="0.1" max="2.0" step="0.1" value="0.7"
+                 oninput="updateEyeSepValue(this.value); updateParameters();">
+          <span class="value-display" id="eyeSepValue">0.7</span>
+        </div>
+
+        <div class="control-group">
+          <label for="fov">Field of View (radians):</label>
+          <input type="range" id="fov" min="0.1" max="1.0" step="0.05" value="0.4"
+                 oninput="updateFovValue(this.value); updateParameters();">
+          <span class="value-display" id="fovValue">0.4</span>
+        </div>
+
+        <div class="control-group">
+          <label for="nearClipping">Near Clipping Distance:</label>
+          <input type="range" id="nearClipping" min="1.0" max="10.0" step="0.5" value="8.0"
+                 oninput="updateNearValue(this.value); updateParameters();">
+          <span class="value-display" id="nearValue">8.0</span>
+        </div>
+
+        <div class="control-group">
+          <label for="convergence">Convergence Distance:</label>
+          <input type="range" id="convergence" min="10.0" max="20.0" step="0.5" value="14.0"
+                 oninput="updateConvValue(this.value); updateParameters();">
+          <span class="value-display" id="convValue">14.0</span>
+        </div>
+      </div>
+
+    </div><!-- /.container -->
 
     <script>
-        function updateEyeSepValue(value) {
-            document.getElementById("eyeSepValue").textContent = parseFloat(value).toFixed(1);
-        }
-
-        function updateFovValue(value) {
-            document.getElementById("fovValue").textContent = parseFloat(value).toFixed(2);
-        }
-
-        function updateNearValue(value) {
-            document.getElementById("nearValue").textContent = parseFloat(value).toFixed(1);
-        }
-
-        function updateConvValue(value) {
-            document.getElementById("convValue").textContent = parseFloat(value).toFixed(1);
-        }
+      function updateEyeSepValue(v){ document.getElementById("eyeSepValue").textContent  = parseFloat(v).toFixed(1); }
+      function updateFovValue(v)   { document.getElementById("fovValue").textContent     = parseFloat(v).toFixed(2); }
+      function updateNearValue(v)  { document.getElementById("nearValue").textContent    = parseFloat(v).toFixed(1); }
+      function updateConvValue(v)  { document.getElementById("convValue").textContent    = parseFloat(v).toFixed(1); }
     </script>
   </body>
 </html>

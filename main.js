@@ -1,27 +1,27 @@
 'use strict';
 
-let gl;                         // The webgl context.
-let surface;                    // A surface model
-let shProgram;                  // A shader program
-let shProgramWebCam;            // A shader program for webcam
-let spaceball;                  // A SimpleRotator object that lets the user rotate the view by mouse.
-let stereoCam;                  // Object holding stereo camera and its parameters
+let gl;
+let surface;
+let shProgram;
+let shProgramWebCam;
+let spaceball;
+let stereoCam;
 
 let iTextureWebCam = -1;
-
 let video;
 
-// Constructor
+// Orientation from phone sensor (ZXY euler angles in radians)
+let orientationMatrix = null;
+let ws = null;
+let wsConnected = false;
+
 function ShaderProgram(name, program) {
     this.name = name;
     this.prog = program;
 
-    // Location of the attribute variable in the shader program.
     this.iAttribVertex = -1;
     this.iAttribTexCoord = -1;
-    // Location of the uniform specifying a color for the primitive.
     this.iColor = -1;
-    // Location of the uniform matrix representing the combined transformation.
     this.iModelViewMatrix = -1;
     this.iProjectionMatrix = -1;
     this.iSampler = -1;
@@ -31,255 +31,279 @@ function ShaderProgram(name, program) {
     }
 }
 
-/* Draws the astroidal torus with anaglyphic stereo effect */
-function draw() { 
+/**
+ * Build a rotation matrix from ZXY Euler angles (software orientation sensor order).
+ * angles: [azimuth(Z), pitch(X), roll(Y)] in radians
+ */
+function rotationMatrixFromZXY(azimuth, pitch, roll) {
+    // Rz (azimuth)
+    const cZ = Math.cos(azimuth), sZ = Math.sin(azimuth);
+    // Rx (pitch)
+    const cX = Math.cos(pitch),   sX = Math.sin(pitch);
+    // Ry (roll)
+    const cY = Math.cos(roll),    sY = Math.sin(roll);
+
+    // Combined ZXY: R = Rz * Rx * Ry
+    // Column-major Float32Array for WebGL
+    const m = new Float32Array(16);
+
+    m[0]  =  cZ*cY + sZ*sX*sY;
+    m[1]  =  sZ*cX;
+    m[2]  = -cZ*sY + sZ*sX*cY;
+    m[3]  =  0;
+
+    m[4]  = -sZ*cY + cZ*sX*sY;
+    m[5]  =  cZ*cX;
+    m[6]  =  sZ*sY + cZ*sX*cY;
+    m[7]  =  0;
+
+    m[8]  =  cX*sY;
+    m[9]  = -sX;
+    m[10] =  cX*cY;
+    m[11] =  0;
+
+    m[12] = 0; m[13] = 0; m[14] = 0; m[15] = 1;
+
+    return m;
+}
+
+function connectWebSocket(ip, port) {
+    const url = `ws://${ip}:${port}/sensor/connect?type=android.sensor.rotation_vector`;
+    updateWsStatus('Connecting…', '#fdbb2d');
+
+    if (ws) {
+        ws.onclose = null;
+        ws.close();
+    }
+
+    ws = new WebSocket(url);
+
+    ws.onopen = () => {
+        wsConnected = true;
+        updateWsStatus('Connected ✓', '#4cff72');
+    };
+
+    ws.onmessage = (evt) => {
+        try {
+            const data = JSON.parse(evt.data);
+            // Sensor Server sends { values: [x, y, z, w, accuracy] } for rotation_vector
+            // Convert rotation vector (quaternion) to ZXY Euler then to matrix
+            if (data.values && data.values.length >= 4) {
+                const [qx, qy, qz, qw] = data.values;
+                orientationMatrix = quatToMatrix(qx, qy, qz, qw);
+            } else if (data.values && data.values.length === 3) {
+                // Some versions send only x,y,z (w computed)
+                const qx = data.values[0], qy = data.values[1], qz = data.values[2];
+                const qw = Math.sqrt(Math.max(0, 1 - qx*qx - qy*qy - qz*qz));
+                orientationMatrix = quatToMatrix(qx, qy, qz, qw);
+            }
+        } catch(e) { /* ignore parse errors */ }
+    };
+
+    ws.onerror = () => {
+        updateWsStatus('Error – check IP/port', '#ff4c4c');
+        wsConnected = false;
+    };
+
+    ws.onclose = () => {
+        wsConnected = false;
+        updateWsStatus('Disconnected', '#aaa');
+    };
+}
+
+/** Convert unit quaternion to column-major 4x4 rotation matrix */
+function quatToMatrix(x, y, z, w) {
+    const m = new Float32Array(16);
+    const x2=x+x, y2=y+y, z2=z+z;
+    const xx=x*x2, xy=x*y2, xz=x*z2;
+    const yy=y*y2, yz=y*z2, zz=z*z2;
+    const wx=w*x2, wy=w*y2, wz=w*z2;
+
+    m[0]=1-(yy+zz); m[1]=xy+wz;     m[2]=xz-wy;     m[3]=0;
+    m[4]=xy-wz;     m[5]=1-(xx+zz); m[6]=yz+wx;     m[7]=0;
+    m[8]=xz+wy;     m[9]=yz-wx;     m[10]=1-(xx+yy);m[11]=0;
+    m[12]=0;        m[13]=0;        m[14]=0;         m[15]=1;
+    return m;
+}
+
+function updateWsStatus(text, color) {
+    const el = document.getElementById('wsStatus');
+    if (el) { el.textContent = text; el.style.color = color; }
+}
+
+function draw() {
     gl.clearColor(0, 0, 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-    // Draw webcam background (zero parallax)
+    // Draw webcam background
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, video);
-
     shProgramWebCam.Use();
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, iTextureWebCam);
     gl.uniform1i(shProgramWebCam.iSampler, 0);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
-    
-    // Switch to main shader for 3D model
-    shProgram.Use();
-    
-    /* Get the view matrix from the SimpleRotator object.*/
-    let modelView = spaceball.getViewMatrix();
 
-    // Initial transformations
-    let initialRotation = m4.axisRotation([0.577, 0.577, 0.577], 0.5);
+    shProgram.Use();
+
+    // Choose rotation source: phone orientation OR trackball
+    let modelView;
+    if (orientationMatrix) {
+        modelView = orientationMatrix;
+    } else {
+        modelView = spaceball.getViewMatrix();
+    }
+
+    let initialRotation  = m4.axisRotation([0.577, 0.577, 0.577], 0.5);
     let translateToOrigin = m4.translation(0, 0, -12);
 
-    // Colors for the astroidal torus
-    const colorPolygon = new Float32Array([0.7, 0.3, 0.3, 0.9]);  // Reddish for left eye
-    const colorEdge    = new Float32Array([1.0, 1.0, 1.0, 0.8]);   // White edges
+    const colorPolygon = new Float32Array([0.7, 0.3, 0.3, 0.9]);
+    const colorEdge    = new Float32Array([1.0, 1.0, 1.0, 0.8]);
 
-    // LEFT EYE PASS (Red channel)
+    // LEFT EYE (Red)
     let matrLeftFrustum = stereoCam.calcLeftFrustum();
     gl.uniformMatrix4fv(shProgram.iProjectionMatrix, false, matrLeftFrustum);
 
     let translateLeftEye = m4.translation(stereoCam.eyeSeparation/2, 0, 0);
-
     let matAccum0 = m4.multiply(initialRotation, modelView);
     let matAccum1 = m4.multiply(translateLeftEye, matAccum0);
     let matAccum2 = m4.multiply(translateToOrigin, matAccum1);
-        
     gl.uniformMatrix4fv(shProgram.iModelViewMatrix, false, matAccum2);
 
     gl.enable(gl.POLYGON_OFFSET_FILL);
     gl.polygonOffset(1, 0);
-    
     gl.colorMask(true, false, false, true);
     gl.uniform4fv(shProgram.iColor, colorPolygon);
     surface.Draw();
     gl.uniform4fv(shProgram.iColor, colorEdge);
     surface.DrawWireframe();
 
-    // RIGHT EYE PASS (Cyan channel = Green + Blue)
+    // RIGHT EYE (Cyan)
     gl.clear(gl.DEPTH_BUFFER_BIT);
-
     let matrRightFrustum = stereoCam.calcRightFrustum();
     gl.uniformMatrix4fv(shProgram.iProjectionMatrix, false, matrRightFrustum);
 
     let translateRightEye = m4.translation(-stereoCam.eyeSeparation/2, 0, 0);
-
     matAccum0 = m4.multiply(initialRotation, modelView);
     matAccum1 = m4.multiply(translateRightEye, matAccum0);
     matAccum2 = m4.multiply(translateToOrigin, matAccum1);
-
     gl.uniformMatrix4fv(shProgram.iModelViewMatrix, false, matAccum2);
 
     gl.colorMask(false, true, true, true);
-    
-    // Use slightly different colors for right eye to create subtle color variation
-    const colorPolygonRight = new Float32Array([0.3, 0.6, 0.6, 0.9]);  // Cyan for right eye
-    const colorEdgeRight = new Float32Array([0.8, 1.0, 1.0, 0.8]);
-    
+    const colorPolygonRight = new Float32Array([0.3, 0.6, 0.6, 0.9]);
+    const colorEdgeRight    = new Float32Array([0.8, 1.0, 1.0, 0.8]);
     gl.uniform4fv(shProgram.iColor, colorPolygonRight);
     surface.Draw();
     gl.uniform4fv(shProgram.iColor, colorEdgeRight);
     surface.DrawWireframe();
 
-    // Reset to default state
     gl.disable(gl.POLYGON_OFFSET_FILL);
     gl.colorMask(true, true, true, true);
 }
 
-/* Initialize the WebGL context. Called from init() */
 function initGL() {
-    // Create main shader program
     let prog = createProgram(gl, vertexShaderSource, fragmentShaderSource);
     shProgram = new ShaderProgram('Basic', prog);
     shProgram.Use();
-
-    shProgram.iAttribVertex = gl.getAttribLocation(prog, "vertex");
+    shProgram.iAttribVertex    = gl.getAttribLocation(prog, "vertex");
     shProgram.iModelViewMatrix = gl.getUniformLocation(prog, "ModelViewMatrix");
-    shProgram.iProjectionMatrix = gl.getUniformLocation(prog, "ProjectionMatrix");
-    shProgram.iColor = gl.getUniformLocation(prog, "color");
+    shProgram.iProjectionMatrix= gl.getUniformLocation(prog, "ProjectionMatrix");
+    shProgram.iColor           = gl.getUniformLocation(prog, "color");
 
-    // Create webcam shader program
     let progWebCam = createProgram(gl, vertexShaderWebCamSource, fragmentShaderWebCamSource);
     shProgramWebCam = new ShaderProgram('WebCam', progWebCam);
     shProgramWebCam.Use();
-
     shProgramWebCam.iSampler = gl.getUniformLocation(progWebCam, "video");
 
-    // Create the ASTROIDAL TORUS surface
     surface = new Model('AstroidalTorus');
-    const R = 2.0;  // Major radius
-    const r = 0.8;  // Minor radius
-    surface.CreateAstroidalTorus(R, r, 60, 60);  // Higher resolution for smoother appearance
-    
-    // Initialize stereo camera
-    stereoCam = new StereoCamera(
-        0.7,     // eyeSeparation (decimeters)
-        14.0,    // convergence (decimeters)
-        1.3,     // aspectRatio of canvas
-        0.4,     // FOV (radians)
-        8.0,     // nearClippingDistance (decimeters)
-        20.0     // farClippingDistance (decimeters)
-    );
+    surface.CreateAstroidalTorus(2.0, 0.8, 60, 60);
+
+    stereoCam = new StereoCamera(0.7, 14.0, 1.3, 0.4, 8.0, 20.0);
 
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 }
 
-/* Creates a program for use in the WebGL context gl, and returns the
- * identifier for that program.  If an error occurs while compiling or
- * linking the program, an exception of type Error is thrown.  The error
- * string contains the compilation or linking error.  If no error occurs,
- * the program identifier is the return value of the function.
- * The second and third parameters are strings that contain the
- * source code for the vertex shader and for the fragment shader.
- */
 function createProgram(gl, vShader, fShader) {
     let vsh = gl.createShader(gl.VERTEX_SHADER);
     gl.shaderSource(vsh, vShader);
     gl.compileShader(vsh);
-    if (!gl.getShaderParameter(vsh, gl.COMPILE_STATUS)) {
-        throw new Error("Error in vertex shader:  " + gl.getShaderInfoLog(vsh));
-    }
+    if (!gl.getShaderParameter(vsh, gl.COMPILE_STATUS))
+        throw new Error("Error in vertex shader: " + gl.getShaderInfoLog(vsh));
+
     let fsh = gl.createShader(gl.FRAGMENT_SHADER);
     gl.shaderSource(fsh, fShader);
     gl.compileShader(fsh);
-    if (!gl.getShaderParameter(fsh, gl.COMPILE_STATUS)) {
-        throw new Error("Error in fragment shader:  " + gl.getShaderInfoLog(fsh));
-    }
+    if (!gl.getShaderParameter(fsh, gl.COMPILE_STATUS))
+        throw new Error("Error in fragment shader: " + gl.getShaderInfoLog(fsh));
+
     let prog = gl.createProgram();
     gl.attachShader(prog, vsh);
     gl.attachShader(prog, fsh);
     gl.linkProgram(prog);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
-        throw new Error("Link error in program:  " + gl.getProgramInfoLog(prog));
-    }
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS))
+        throw new Error("Link error: " + gl.getProgramInfoLog(prog));
     return prog;
 }
 
 function updateParameters() {
-    const eyeSep = parseFloat(document.getElementById('eyeSeparation').value);
-    const fov = parseFloat(document.getElementById('fov').value);
-    const near = parseFloat(document.getElementById('nearClipping').value);
-    const conv = parseFloat(document.getElementById('convergence').value);
-    
-    stereoCam.eyeSeparation = eyeSep;
-    stereoCam.FOV = fov;
-    stereoCam.nearClippingDistance = near;
-    stereoCam.convergence = conv;
-    
+    stereoCam.eyeSeparation       = parseFloat(document.getElementById('eyeSeparation').value);
+    stereoCam.FOV                 = parseFloat(document.getElementById('fov').value);
+    stereoCam.nearClippingDistance= parseFloat(document.getElementById('nearClipping').value);
+    stereoCam.convergence         = parseFloat(document.getElementById('convergence').value);
     draw();
 }
 
-/**
- * initialization function that will be called when the page has loaded
- */
 function init() {
     let canvas;
     try {
         canvas = document.getElementById("webglcanvas");
         gl = canvas.getContext("webgl2");
-        if (!gl) {
-            throw "Browser does not support WebGL";
-        }
-    }
-    catch (e) {
-        document.getElementById("canvas-holder").innerHTML =
-            "<p>Sorry, could not get a WebGL graphics context.</p>";
+        if (!gl) throw "Browser does not support WebGL";
+    } catch(e) {
+        document.getElementById("canvas-holder").innerHTML = "<p>Sorry, could not get a WebGL graphics context.</p>";
         return;
     }
-    try {
-        initGL();  // initialize the WebGL graphics context
-    }
-    catch (e) {
-        document.getElementById("canvas-holder").innerHTML =
-            "<p>Sorry, could not initialize the WebGL graphics context: " + e + "</p>";
+    try { initGL(); }
+    catch(e) {
+        document.getElementById("canvas-holder").innerHTML = "<p>Sorry, could not initialize WebGL: " + e + "</p>";
         return;
     }
 
     video = document.createElement('video');
     video.autoplay = true;
-    video.playsinline = true; // Important for mobile devices
+    video.playsinline = true;
 
-    // Connect to video stream
-    let constraints = {video: true};
-    navigator.mediaDevices.getUserMedia(constraints).then(function (stream) {
-        video.srcObject = stream;
+    navigator.mediaDevices.getUserMedia({video: true})
+        .then(stream => {
+            video.srcObject = stream;
+            let track = stream.getVideoTracks()[0];
+            let settings = track.getSettings();
+            iTextureWebCam = CreateWebCamTexture(settings.width, settings.height);
+            video.play();
+        })
+        .catch(err => {
+            console.log(err.name + ": " + err.message);
+            iTextureWebCam = CreateFallbackTexture();
+        });
 
-        let track = stream.getVideoTracks()[0];
-        let settings = track.getSettings();
-
-        iTextureWebCam = CreateWebCamTexture(settings.width, settings.height);
-
-        video.play();
-    })
-    .catch(function(err) {
-        console.log(err.name + ": " + err.message);
-        // Create a fallback colored texture if webcam fails
-        iTextureWebCam = CreateFallbackTexture();
-    });
-
-    // Set up the rendering loop (30 FPS for smooth animation)
-    setInterval(draw, 33); // ~30fps
-
+    setInterval(draw, 33);
     spaceball = new TrackballRotator(canvas, draw, 0);
-
-    // Initial draw
     draw();
 }
 
-// Fallback texture in case webcam fails
 function CreateFallbackTexture() {
-    let textureID = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, textureID);
-    
-    // Create a simple checkerboard pattern
-    const width = 64;
-    const height = 64;
-    const pixels = new Uint8Array(width * height * 4);
-    
-    for (let i = 0; i < width; i++) {
-        for (let j = 0; j < height; j++) {
-            let idx = (i + j * width) * 4;
-            let isEven = (i + j) % 2 === 0;
-            pixels[idx] = isEven ? 100 : 150;      // R
-            pixels[idx+1] = isEven ? 100 : 150;    // G
-            pixels[idx+2] = isEven ? 150 : 200;    // B
-            pixels[idx+3] = 255;                    // A
-        }
+    let tid = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tid);
+    const w=64, h=64, px=new Uint8Array(w*h*4);
+    for (let i=0;i<w;i++) for (let j=0;j<h;j++) {
+        let idx=(i+j*w)*4, e=(i+j)%2===0;
+        px[idx]=e?100:150; px[idx+1]=e?100:150; px[idx+2]=e?150:200; px[idx+3]=255;
     }
-    
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    
-    return textureID;
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,px);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    return tid;
 }
 
-function deg2rad(angle) {
-    return angle * Math.PI / 180;
-}
+function deg2rad(angle) { return angle * Math.PI / 180; }
