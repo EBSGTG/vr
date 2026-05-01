@@ -10,7 +10,6 @@ let stereoCam;
 let iTextureWebCam = -1;
 let video;
 
-// Orientation from phone sensor (ZXY euler angles in radians)
 let orientationMatrix = null;
 let ws = null;
 let wsConnected = false;
@@ -31,44 +30,57 @@ function ShaderProgram(name, program) {
     }
 }
 
-/**
- * Build a rotation matrix from ZXY Euler angles (software orientation sensor order).
- * angles: [azimuth(Z), pitch(X), roll(Y)] in radians
- */
+
+function mat4Multiply(A, B) {
+    const out = new Float32Array(16);
+    for (let col = 0; col < 4; col++) {
+        for (let row = 0; row < 4; row++) {
+            let sum = 0;
+            for (let k = 0; k < 4; k++) {
+                sum += A[k * 4 + row] * B[col * 4 + k];
+            }
+            out[col * 4 + row] = sum;
+        }
+    }
+    return out;
+}
+
+
 function rotationMatrixFromZXY(azimuth, pitch, roll) {
-    // Rz (azimuth)
     const cZ = Math.cos(azimuth), sZ = Math.sin(azimuth);
-    // Rx (pitch)
     const cX = Math.cos(pitch),   sX = Math.sin(pitch);
-    // Ry (roll)
     const cY = Math.cos(roll),    sY = Math.sin(roll);
 
-    // Combined ZXY: R = Rz * Rx * Ry
-    // Column-major Float32Array for WebGL
-    const m = new Float32Array(16);
+    // Rz — rotation about Z axis (azimuth)
+    // column-major layout: Rz[col*4 + row]
+    const Rz = new Float32Array([
+         cZ,  sZ,  0,  0,   // col 0
+        -sZ,  cZ,  0,  0,   // col 1
+          0,   0,  1,  0,   // col 2
+          0,   0,  0,  1    // col 3
+    ]);
 
-    m[0]  =  cZ*cY + sZ*sX*sY;
-    m[1]  =  sZ*cX;
-    m[2]  = -cZ*sY + sZ*sX*cY;
-    m[3]  =  0;
+    // Rx — rotation about X axis (pitch)
+    const Rx = new Float32Array([
+        1,   0,   0,  0,   // col 0
+        0,  cX,  sX,  0,   // col 1
+        0, -sX,  cX,  0,   // col 2
+        0,   0,   0,  1    // col 3
+    ]);
 
-    m[4]  = -sZ*cY + cZ*sX*sY;
-    m[5]  =  cZ*cX;
-    m[6]  =  sZ*sY + cZ*sX*cY;
-    m[7]  =  0;
+    // Ry — rotation about Y axis (roll)
+    const Ry = new Float32Array([
+         cY,  0, -sY,  0,  // col 0
+          0,  1,   0,  0,  // col 1
+         sY,  0,  cY,  0,  // col 2
+          0,  0,   0,  1   // col 3
+    ]);
 
-    m[8]  =  cX*sY;
-    m[9]  = -sX;
-    m[10] =  cX*cY;
-    m[11] =  0;
-
-    m[12] = 0; m[13] = 0; m[14] = 0; m[15] = 1;
-
-    return m;
+    return mat4Multiply(mat4Multiply(Rz, Rx), Ry);
 }
 
 function connectWebSocket(ip, port) {
-    const url = `ws://${ip}:${port}/sensor/connect?type=android.sensor.rotation_vector`;
+    const url = `ws://${ip}:${port}/sensor/connect?type=android.sensor.orientation`;
     updateWsStatus('Connecting…', '#fdbb2d');
 
     if (ws) {
@@ -86,16 +98,11 @@ function connectWebSocket(ip, port) {
     ws.onmessage = (evt) => {
         try {
             const data = JSON.parse(evt.data);
-            // Sensor Server sends { values: [x, y, z, w, accuracy] } for rotation_vector
-            // Convert rotation vector (quaternion) to ZXY Euler then to matrix
-            if (data.values && data.values.length >= 4) {
-                const [qx, qy, qz, qw] = data.values;
-                orientationMatrix = quatToMatrix(qx, qy, qz, qw);
-            } else if (data.values && data.values.length === 3) {
-                // Some versions send only x,y,z (w computed)
-                const qx = data.values[0], qy = data.values[1], qz = data.values[2];
-                const qw = Math.sqrt(Math.max(0, 1 - qx*qx - qy*qy - qz*qz));
-                orientationMatrix = quatToMatrix(qx, qy, qz, qw);
+            if (data.values && data.values.length >= 3) {
+                const azimuth = data.values[0] * Math.PI / 180;  // Z
+                const pitch   = data.values[1] * Math.PI / 180;  // X
+                const roll    = data.values[2] * Math.PI / 180;  // Y
+                orientationMatrix = rotationMatrixFromZXY(azimuth, pitch, roll);
             }
         } catch(e) { /* ignore parse errors */ }
     };
